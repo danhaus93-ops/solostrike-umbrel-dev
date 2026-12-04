@@ -107,8 +107,12 @@ services:
 
         echo "[init-permissions] complete"
 
+  # DEV: ckpool c6650dd (current upstream master: yyjson + ipcmining, with the
+  # crafted-username fix c6c7d05), built portable (-p): plain -O2, no SHA/AES/AVX
+  # instructions (the build checks), started through ckpool-start, which clears
+  # a stale /tmp/ckpool so a restart after a crash isn't locked out. Main app unaffected.
   ckpool:
-    image: ghcr.io/danhaus93-ops/solostrike-ckpool:dev-37984cff  # DEV: ckpool master @37984cff (yyjson+ipcmining). Main app unaffected.
+    image: ghcr.io/danhaus93-ops/solostrike-ckpool:dev-c6650dd3-p@sha256:0c3b80995236a467238e378dae06394dcb8f002f0ea9720495bbe7588429c66b
     user: "1000:1000"
     depends_on:
       init-permissions:
