@@ -2,7 +2,7 @@ manifestVersion: 1
 id: danhaus93dev-solostrike
 category: bitcoin
 name: SoloStrike Dev
-version: "3.6.5-dev"
+version: "3.6.6-dev"
 tagline: Dev build — v1.12.0 feature testing (Pool Internals + Luck & Analytics)
 description: >-
   ⚠️ DEVELOPMENT BUILD — installs ALONGSIDE the production SoloStrike app with
@@ -22,8 +22,9 @@ description: >-
   repo and ship through the real SoloStrike store. Then remove this dev app
   and its community store.
 releaseNotes: >-
-  3.6.5-dev — engine rebuilt from ckpool c6650dd: fixes a crash from a crafted
-  miner username (upstream c6c7d05) and share-log truncation (1bc9ee2).
+  3.6.6-dev — umbrelOS 2.0 startup fix (the init-permissions crash-loop LoneStrike
+  3.7.6 fixed), and back on the 37984cff engine: the c6650dd dev build crashed on
+  CPUs other than the one it was built on.
 
 
   v1.12.0-dev — feature build under test.
