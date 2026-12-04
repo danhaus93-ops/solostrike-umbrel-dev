@@ -1,6 +1,8 @@
 name: Build Dev ckpool (Stage B)
 
-# Builds ghcr.io/danhaus93-ops/solostrike-ckpool:dev-<first 8 of the commit>
+# Builds ghcr.io/danhaus93-ops/solostrike-ckpool:dev-<first 8 of the commit>-p
+# ("-p": portable — plain -O2, no SHA/AES/AVX code, which the build checks; the
+# earlier dev-<commit> tags were built for the build machine's CPU)
 # from ckolivas/ckpool at the commit given (master: yyjson + ipcmining), with
 # Cap'n Proto so IPC mining compiles in. DEV IMAGE ONLY; the main app pins its
 # own engine (danhaus93-ops/lonestrike-ckpool since 3.7.7).
@@ -51,7 +53,7 @@ jobs:
           ARG VERSION
           WORKDIR /build
           RUN apt-get update && apt-get install --yes \
-              git build-essential yasm autoconf automake libtool \
+              git build-essential autoconf automake libtool \
               libzmq3-dev pkgconf \
               capnproto libcapnp-dev
           # Con's actively-maintained repo (GitHub mirror). solobtc branch is stale (2024);
@@ -59,9 +61,21 @@ jobs:
           RUN git clone https://github.com/ckolivas/ckpool.git .
           RUN git checkout $VERSION
           # getumbrel portability hack: disable CPU-specific asm for a portable multi-arch binary.
-          RUN sed -i "s/host_cpu = 'x86_64'/host_cpu = 'x86_64-disabled'/" configure.ac || true
-          RUN sed -i "s/host_cpu = 'aarch64'/host_cpu = 'aarch64-disabled'/" configure.ac || true
-          RUN ./autogen.sh && ./configure && make -j$(nproc)
+          RUN sed -i "s/host_cpu = 'x86_64'/host_cpu = 'x86_64-disabled'/; s/host_cpu = 'aarch64'/host_cpu = 'aarch64-disabled'/" configure.ac \
+              && ! grep -qE "host_cpu = '(x86_64|aarch64)'" configure.ac
+          # Explicit flags: with CFLAGS unset, ckpool's configure uses -march=native,
+          # i.e. the build machine's CPU (SHA, AVX...), and the binary crashes on CPUs
+          # without those instructions.
+          RUN ./autogen.sh \
+              && CFLAGS="-O2 -Wall" CXXFLAGS="-O2 -Wall" ./configure \
+              && make -j$(nproc)
+          # Refuse a binary with SHA/AES/AVX instructions (x86 SHA-NI/AES-NI/AVX,
+          # ARMv8 crypto): it must run on any x86-64 or ARM64 CPU.
+          RUN objdump -d --no-show-raw-insn src/ckpool > /tmp/ckpool.dis \
+              && [ "$(grep -cE '^[[:space:]]+[0-9a-f]+:' /tmp/ckpool.dis)" -gt 10000 ] \
+              && if grep -E '[[:space:]](v?aes[a-z]*|sha1[a-z0-9]*|sha256[a-z0-9]*|sha512[a-z0-9]*|pmull2?)[[:space:]]|%[yz]mm|[[:space:]]v[a-z0-9]+[[:space:]].*%xmm' /tmp/ckpool.dis | head -5 | grep .; then \
+                   echo "ERROR: ckpool contains CPU-specific instructions" >&2; exit 1; \
+                 fi
           # Fail loudly if IPC did NOT compile in (guards against silent capnp miss)
           RUN grep -q "HAVE_CAPNP 1" config.h || (echo "ERROR: ipcmining not compiled (capnp missing)" && exit 1)
           # Refuse to build a commit without upstream's fixes for crafted mining
@@ -74,8 +88,12 @@ jobs:
           RUN apt-get update && apt-get install --yes libzmq3-dev libcapnp-1.0.2 || \
               apt-get install --yes libzmq3-dev capnproto
           COPY --from=builder /build/src/ckpool /bin/ckpool
+          # Start clean: a crash leaves /tmp/ckpool/main.pid behind, and on a restart
+          # ckpool (PID 1 again) takes that pid for a running copy and refuses to start.
+          RUN printf '%s\n' '#!/bin/sh' 'rm -rf /tmp/ckpool' 'exec /bin/ckpool "$@"' > /usr/local/bin/ckpool-start \
+              && chmod 755 /usr/local/bin/ckpool-start
           EXPOSE 3333
-          ENTRYPOINT ["ckpool"]
+          ENTRYPOINT ["/usr/local/bin/ckpool-start"]
           DOCKER
       - name: Build & push (amd64 + arm64)
         uses: docker/build-push-action@v6
@@ -86,9 +104,9 @@ jobs:
           build-args: |
             VERSION=${{ inputs.commit }}
           tags: |
-            ${{ env.REGISTRY }}/${{ env.IMAGE }}:dev-${{ steps.tag.outputs.short }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE }}:dev-${{ steps.tag.outputs.short }}-p
             ${{ env.REGISTRY }}/${{ env.IMAGE }}:dev-latest
       - name: Report digest
         run: |
-          echo "Built ${{ env.REGISTRY }}/${{ env.IMAGE }}:dev-${{ steps.tag.outputs.short }}"
-          docker buildx imagetools inspect ${{ env.REGISTRY }}/${{ env.IMAGE }}:dev-${{ steps.tag.outputs.short }} --format '{{json .Manifest.Digest}}'
+          echo "Built ${{ env.REGISTRY }}/${{ env.IMAGE }}:dev-${{ steps.tag.outputs.short }}-p"
+          docker buildx imagetools inspect ${{ env.REGISTRY }}/${{ env.IMAGE }}:dev-${{ steps.tag.outputs.short }}-p --format '{{json .Manifest.Digest}}'
